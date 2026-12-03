@@ -3,7 +3,7 @@
 A feature-rich Windows desktop music player built with Python and tkinter. Organize your music with playlists, queue up tracks, and enjoy playback with powerful controls and beautiful themes.
 
 This repo follows the shared conventions in
-[gerp93/KVG_Standards](https://github.com/gerp93/KVG_Standards) (theming,
+[kvgenius/KVG_Standards](https://github.com/kvgenius/KVG_Standards) (theming,
 release/CI, self-update, licensing) — see that repo for the source of truth
 on any of them.
 
@@ -37,7 +37,7 @@ on any of them.
 ### Option 1: Download and Run (Recommended for Users)
 
 **Latest Release:**
-- Download the latest `.exe` or `.zip` from [GitHub Releases](https://github.com/gerp93/KVGroove/releases)
+- Download the latest `.exe` or `.zip` from [GitHub Releases](https://github.com/kvgenius/KVGroove/releases)
 - Extract the `.zip` file (if downloaded as archive)
 - Run `KVGroove.exe` (no installation required)
 
@@ -49,7 +49,7 @@ on any of them.
 
 1. **Clone the repository:**
    ```bash
-   git clone https://github.com/gerp93/KVGroove.git
+   git clone https://github.com/kvgenius/KVGroove.git
    cd KVGroove
    ```
 
@@ -206,8 +206,8 @@ See the [LICENSE](LICENSE) file for details.
 
 ## Support
 
-- **Issues:** Report bugs or request features on [GitHub Issues](https://github.com/gerp93/KVGroove/issues)
-- **Discussions:** Join the conversation on [GitHub Discussions](https://github.com/gerp93/KVGroove/discussions)
+- **Issues:** Report bugs or request features on [GitHub Issues](https://github.com/kvgenius/KVGroove/issues)
+- **Discussions:** Join the conversation on [GitHub Discussions](https://github.com/kvgenius/KVGroove/discussions)
 
 ## Acknowledgments
 
