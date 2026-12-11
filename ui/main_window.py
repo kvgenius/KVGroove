@@ -42,6 +42,8 @@ class MainWindow:
         # Initialize core components
         self.player = AudioPlayer()
         self.library = Library()
+        # Finish any deletes left over from a crash or failed close
+        self.library.flush_pending_deletes()
         self.playlist_manager = PlaylistManager()
         self.queue = PlayQueue()
         self.settings_manager = SettingsManager()
@@ -579,8 +581,9 @@ class MainWindow:
         self.queue_view.refresh()
 
     def _delete_tracks(self, paths: list):
-        """Permanently delete track files from disk and purge every reference
-        to them across the library, queue, playlists, favorites, and history."""
+        """Delete track files: hide them everywhere now (library, queue,
+        playlists, favorites, history) and send the files to the Recycle Bin
+        when the app closes, since the player may still hold them open."""
         # De-duplicate while preserving order
         seen = set()
         unique_paths = []
@@ -597,10 +600,12 @@ class MainWindow:
             name = Path(unique_paths[0]).name
             msg = ("Delete this file from your computer?\n\n"
                    f"{name}\n{unique_paths[0]}\n\n"
-                   "The file will be moved to the Recycle Bin.")
+                   "It will be removed from KVGroove now and moved to the "
+                   "Recycle Bin when you close the app.")
         else:
             msg = (f"Delete these {count} files from your computer?\n\n"
-                   "The files will be moved to the Recycle Bin.")
+                   "They will be removed from KVGroove now and moved to the "
+                   "Recycle Bin when you close the app.")
         if not messagebox.askyesno("Delete Files", msg, icon='warning',
                                     parent=self.root):
             return
@@ -790,7 +795,18 @@ class MainWindow:
     def _on_close(self):
         """Handle window close"""
         self._save_settings()
+        # Release the audio device (and any file lock) before trashing files
         self.player.cleanup()
+        _, errors = self.library.flush_pending_deletes()
+        if errors:
+            detail = "\n".join(errors[:10])
+            if len(errors) > 10:
+                detail += f"\n... and {len(errors) - 10} more"
+            messagebox.showerror(
+                "Delete Errors",
+                "Could not move some files to the Recycle Bin. "
+                f"They will be retried next time:\n\n{detail}",
+                parent=self.root)
         self.root.destroy()
     
     def run(self):

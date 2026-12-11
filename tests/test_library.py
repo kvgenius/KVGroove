@@ -102,7 +102,7 @@ def test_missing_and_remove(tmp_path):
     assert all(t.path != missing.path for t in lib.tracks)
 
 
-def test_delete_track_file_removes_from_source_and_index(tmp_path, monkeypatch):
+def test_delete_track_file_is_soft_until_flushed(tmp_path, monkeypatch):
     lib_file = tmp_path / 'library4.json'
     lib = Library(str(lib_file))
 
@@ -126,24 +126,63 @@ def test_delete_track_file_removes_from_source_and_index(tmp_path, monkeypatch):
     success, error = lib.delete_track_file(str(song))
     assert success is True
     assert error is None
-    assert len(trashed) == 1
-    assert not song.exists()  # gone from the source folder
+    # Soft delete: hidden from the library, but the file is untouched
+    assert trashed == []
+    assert song.exists()
     assert lib.get_track_by_path(str(song)) is None
-    # Change persisted
     data = json.loads(lib_file.read_text(encoding='utf-8'))
     assert len(data['tracks']) == 0
+    assert data['pending_deletes'] == [str(song)]
+
+    # A rescan must not bring the pending file back
+    lib.folders = [str(song.parent)]
+    lib._scan_folder(str(song.parent))
+    assert lib.get_track_by_path(str(song)) is None
+
+    # Flushing sends it to the trash and clears the pending list
+    count, errors = lib.flush_pending_deletes()
+    assert count == 1
+    assert errors == []
+    assert len(trashed) == 1
+    assert not song.exists()
+    assert lib.pending_deletes == []
+    data = json.loads(lib_file.read_text(encoding='utf-8'))
+    assert data['pending_deletes'] == []
 
 
-def test_delete_track_file_when_already_missing(tmp_path):
-    lib_file = tmp_path / 'library5.json'
+def test_pending_deletes_survive_restart(tmp_path):
+    lib_file = tmp_path / 'library6.json'
     lib = Library(str(lib_file))
+    lib.delete_track_file(str(tmp_path / 'gone.mp3'))
 
+    reloaded = Library(str(lib_file))
+    assert reloaded.pending_deletes == [str(tmp_path / 'gone.mp3')]
+
+
+def test_flush_keeps_failed_files_pending(tmp_path, monkeypatch):
+    lib = Library(str(tmp_path / 'library7.json'))
+    song = tmp_path / 'locked.mp3'
+    song.write_text('audio')
+    lib.delete_track_file(str(song))
+
+    def failing_trash(p):
+        raise OSError('file is in use')
+
+    monkeypatch.setattr('send2trash.send2trash', failing_trash)
+
+    count, errors = lib.flush_pending_deletes()
+    assert count == 0
+    assert len(errors) == 1
+    assert lib.pending_deletes == [str(song)]
+
+
+def test_flush_when_file_already_missing(tmp_path):
+    lib = Library(str(tmp_path / 'library5.json'))
     ghost = str(tmp_path / 'music' / 'ghost.mp3')
-    track = Track(path=ghost, title='G', artist='A', album='A', duration=1)
-    lib.tracks = [track]
+    lib.delete_track_file(ghost)
 
-    # File never existed; deletion should still succeed and purge the index entry
-    success, error = lib.delete_track_file(ghost)
-    assert success is True
-    assert error is None
-    assert lib.get_track_by_path(ghost) is None
+    # File never existed; flushing should still clear the pending entry
+    count, errors = lib.flush_pending_deletes()
+    assert count == 1
+    assert errors == []
+    assert lib.pending_deletes == []
