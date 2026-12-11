@@ -3,6 +3,7 @@ KVGroove Authentication
 Handles password protection for the app
 """
 
+from core.paths import data_file
 import hashlib
 import json
 from pathlib import Path
@@ -12,7 +13,7 @@ from typing import Optional
 class Auth:
     """Password authentication manager"""
     
-    def __init__(self, data_path: str = "data/auth.json"):
+    def __init__(self, data_path: str = data_file("auth.json")):
         self.data_path = Path(data_path)
         self._password_hash: Optional[str] = None
         self._load()

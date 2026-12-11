@@ -7,6 +7,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox, simpledialog
 from typing import Optional
 import json
+from dataclasses import asdict
 from pathlib import Path
 from threading import Thread
 
@@ -81,34 +82,20 @@ class MainWindow:
         self.root.after(1500, lambda: self._check_for_updates(manual=False))
     
     def _load_settings(self) -> dict:
-        """Load settings from file"""
-        try:
-            settings_path = Path("data/settings.json")
-            if settings_path.exists():
-                with open(settings_path, 'r') as f:
-                    return json.load(f)
-        except Exception:
-            pass
-        return {
-            'volume': 0.7,
-            'shuffle': False,
-            'repeat': 'none'
-        }
+        """Current settings as a dict (loaded by the settings manager)"""
+        return asdict(self.settings_manager.settings)
     
     def _save_settings(self):
-        """Save settings to file"""
+        """Save window and playback settings through the settings manager so
+        favorites, history and the other saved settings are kept."""
         try:
-            settings_path = Path("data/settings.json")
-            settings_path.parent.mkdir(parents=True, exist_ok=True)
-            settings = {
-                'volume': self.player.get_volume(),
-                'shuffle': self.queue.is_shuffle(),
-                'repeat': self.queue.get_repeat(),
-                'window_width': self.root.winfo_width(),
-                'window_height': self.root.winfo_height()
-            }
-            with open(settings_path, 'w') as f:
-                json.dump(settings, f, indent=2)
+            sm = self.settings_manager.settings
+            sm.volume = self.player.get_volume()
+            sm.shuffle = self.queue.is_shuffle()
+            sm.repeat = self.queue.get_repeat()
+            sm.window_width = self.root.winfo_width()
+            sm.window_height = self.root.winfo_height()
+            self.settings_manager.save()
         except Exception as e:
             print(f"Error saving settings: {e}")
     
@@ -213,7 +200,7 @@ class MainWindow:
     
     def _rescan_library(self):
         """Rescan the music library"""
-        self.library.scan()
+        self.library.refresh()
         self.library_view.refresh()
         messagebox.showinfo("Library Scan", "Library scan complete!")
     

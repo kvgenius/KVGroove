@@ -3,6 +3,7 @@ KVGroove Playlist Management
 Handles playlist creation, editing, and persistence
 """
 
+from core.paths import data_file
 import json
 from pathlib import Path
 from typing import List, Optional
@@ -53,7 +54,7 @@ class Playlist:
 class PlaylistManager:
     """Manages all playlists"""
     
-    def __init__(self, data_path: str = "data/playlists.json"):
+    def __init__(self, data_path: str = data_file("playlists.json")):
         self.data_path = Path(data_path)
         self.playlists: List[Playlist] = []
         self._load()

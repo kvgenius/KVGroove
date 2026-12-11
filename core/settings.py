@@ -3,6 +3,7 @@ KVGroove Settings Manager
 Handles application settings and preferences
 """
 
+from core.paths import data_file
 import json
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -59,7 +60,7 @@ class AppSettings:
 class SettingsManager:
     """Manages application settings"""
     
-    def __init__(self, data_path: str = "data/settings.json"):
+    def __init__(self, data_path: str = data_file("settings.json")):
         self.data_path = Path(data_path)
         self.settings = AppSettings()
         self._load()

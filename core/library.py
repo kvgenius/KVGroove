@@ -3,6 +3,7 @@ KVGroove Library Management
 Handles music library indexing and metadata
 """
 
+from core.paths import data_file
 import json
 import os
 from pathlib import Path
@@ -49,7 +50,7 @@ class Track:
 class Library:
     """Music library manager"""
     
-    def __init__(self, data_path: str = "data/library.json"):
+    def __init__(self, data_path: str = data_file("library.json")):
         self.data_path = Path(data_path)
         self.folders: List[str] = []
         self.tracks: List[Track] = []
