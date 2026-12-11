@@ -34,7 +34,13 @@ class LibraryView(ttk.Frame):
         self.displayed_tracks: List[Track] = []
         self.current_view = "all"  # "all", "favorites", "recent", "folder"
         self.current_folder = None
-        
+
+        # Sort state: A-Z by title by default. The Recent view keeps its
+        # most-recently-played order until the user clicks a column header.
+        self._sort_column = 'title'
+        self._sort_reverse = False
+        self._user_sorted = False
+
         self._create_widgets()
         self._refresh_list()
     
@@ -159,10 +165,6 @@ class LibraryView(ttk.Frame):
         self.context_menu.add_separator()
         self.context_menu.add_command(label="Delete from Computer", command=self._delete_selected)
         
-        # Sort state
-        self._sort_column = 'title'
-        self._sort_reverse = False
-        
         # Status bar
         self.status_var = tk.StringVar()
         status_label = ttk.Label(self, textvariable=self.status_var, 
@@ -209,26 +211,74 @@ class LibraryView(ttk.Frame):
                 self.current_folder = self._folder_paths[idx]
                 self._refresh_list()
     
-    def _refresh_list(self, tracks: Optional[List[Track]] = None):
-        """Refresh the track list display"""
+    def _gather_tracks(self) -> List[Track]:
+        """Tracks for the current search text or, with no search, the current view"""
+        query = self.search_var.get().strip()
+        if query:
+            return self.library.search(query)
+
+        view = self.current_view
+        if view == "favorites" and self.settings:
+            return self.library.get_tracks_by_paths(self.settings.get_favorites())
+        if view == "recent" and self.settings:
+            # get_tracks_by_paths returns library order; restore play order
+            recent = self.settings.get_recently_played()
+            by_path = {t.path: t for t in self.library.get_tracks_by_paths(recent)}
+            return [by_path[p] for p in recent if p in by_path]
+        if view == "folder" and self.current_folder:
+            return self.library.get_tracks_by_folder(self.current_folder)
+        return self.library.get_all_tracks()
+
+    def _sorted(self, tracks: List[Track]) -> List[Track]:
+        """Apply the current sort. The Recent view stays in play order until
+        the user picks a column."""
+        if self.current_view == "recent" and not self._user_sorted \
+                and not self.search_var.get().strip():
+            return tracks
+
+        col = self._sort_column
+
+        def text(t: Track) -> str:
+            return t.title.casefold()
+
+        if col == 'duration':
+            key = lambda t: (t.duration, text(t))
+        elif col == 'created':
+            key = lambda t: (t.created, text(t))
+        elif col == 'fav':
+            # Favorites first when ascending
+            key = lambda t: (not (self.settings and self.settings.is_favorite(t.path)),
+                             text(t))
+        elif col == 'title':
+            key = lambda t: (text(t), t.artist.casefold())
+        else:
+            key = lambda t: (getattr(t, col, '').casefold(), text(t))
+        return sorted(tracks, key=key, reverse=self._sort_reverse)
+
+    def _update_sort_headings(self):
+        """Show an arrow on the column the list is sorted by"""
+        labels = {'fav': '★', 'title': 'Title', 'artist': 'Artist',
+                  'album': 'Album', 'duration': 'Duration', 'created': 'Created'}
+        active = self._sort_column if (self._user_sorted or self.current_view != "recent") else None
+        for col, label in labels.items():
+            if col == active:
+                label += ' ▼' if self._sort_reverse else ' ▲'
+            self.tree.heading(col, text=label)
+
+    def _refresh_list(self, tracks: Optional[List[Track]] = None,
+                      keep_scroll: bool = False):
+        """Rebuild the track list from the current view, search text and sort
+        order, so refreshing never resets any of them."""
+        scroll_pos = self.tree.yview()[0] if keep_scroll else 0.0
         self.tree.delete(*self.tree.get_children())
-        
+
         if tracks is None:
-            view = self.current_view
-            
-            if view == "favorites" and self.settings:
-                fav_paths = self.settings.get_favorites()
-                tracks = self.library.get_tracks_by_paths(fav_paths)
-            elif view == "recent" and self.settings:
-                recent_paths = self.settings.get_recently_played()
-                tracks = self.library.get_tracks_by_paths(recent_paths)
-            elif view == "folder" and self.current_folder:
-                tracks = self.library.get_tracks_by_folder(self.current_folder)
-            else:
-                tracks = self.library.get_all_tracks()
-        
+            tracks = self._gather_tracks()
+        tracks = self._sorted(tracks)
+        self._update_sort_headings()
+
         self.displayed_tracks = tracks
-        
+
         for track in tracks:
             is_fav = self.settings.is_favorite(track.path) if self.settings else False
             fav_icon = "★" if is_fav else ""
@@ -242,14 +292,17 @@ class LibraryView(ttk.Frame):
             ))
         
         self.status_var.set(f"{len(tracks)} tracks")
-    
+        if keep_scroll:
+            self.tree.update_idletasks()
+            self.tree.yview_moveto(scroll_pos)
+
     def _toggle_favorite(self):
         """Toggle favorite status for selected tracks"""
         if not self.settings:
             return
         for track in self._get_selected_tracks():
             self.settings.toggle_favorite(track.path)
-        self._refresh_list()
+        self._refresh_list(keep_scroll=True)
     
     def _show_duplicates(self):
         """Show duplicate tracks dialog"""
@@ -320,32 +373,17 @@ class LibraryView(ttk.Frame):
     
     def _on_search(self):
         """Handle search input"""
-        query = self.search_var.get().strip()
-        if query:
-            tracks = self.library.search(query)
-        else:
-            tracks = self.library.get_all_tracks()
-        self._refresh_list(tracks)
-    
+        self._refresh_list()
+
     def _sort_by(self, column: str):
-        """Sort the list by column"""
-        if self._sort_column == column:
+        """Sort the list by column; clicking the same column again reverses it"""
+        if self._sort_column == column and (self._user_sorted or self.current_view != "recent"):
             self._sort_reverse = not self._sort_reverse
         else:
             self._sort_column = column
             self._sort_reverse = False
-        
-        tracks = self.displayed_tracks.copy()
-        
-        if column == 'duration':
-            tracks.sort(key=lambda t: t.duration, reverse=self._sort_reverse)
-        elif column == 'created':
-            tracks.sort(key=lambda t: t.created, reverse=self._sort_reverse)
-        else:
-            tracks.sort(key=lambda t: getattr(t, column, '').lower(), 
-                       reverse=self._sort_reverse)
-        
-        self._refresh_list(tracks)
+        self._user_sorted = True
+        self._refresh_list()
     
     def _get_selected_tracks(self) -> List[Track]:
         """Get currently selected tracks"""
@@ -417,8 +455,8 @@ class LibraryView(ttk.Frame):
             # Get the parent window (main window root)
             parent = self.winfo_toplevel()
             TrackEditorDialog(parent, tracks[0], self.library, 
-                            on_save=lambda t: self._refresh_list())
+                            on_save=lambda t: self._refresh_list(keep_scroll=True))
     
     def refresh(self):
-        """Public method to refresh the view"""
-        self._refresh_list()
+        """Public method to refresh the view, keeping filter, search, sort and scroll"""
+        self._refresh_list(keep_scroll=True)
