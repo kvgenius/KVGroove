@@ -53,6 +53,10 @@ class Library:
         self.data_path = Path(data_path)
         self.folders: List[str] = []
         self.tracks: List[Track] = []
+        # Files the user deleted but that haven't been sent to the Recycle Bin
+        # yet (they may still be locked by the player). Persisted so a crash
+        # doesn't lose them, and skipped by scans so they don't reappear.
+        self.pending_deletes: List[str] = []
         self._load()
     
     def _load(self):
@@ -63,10 +67,12 @@ class Library:
                     data = json.load(f)
                     self.folders = data.get('folders', [])
                     self.tracks = [Track.from_dict(t) for t in data.get('tracks', [])]
+                    self.pending_deletes = list(data.get('pending_deletes', []))
         except Exception as e:
             print(f"Error loading library: {e}")
             self.folders = []
             self.tracks = []
+            self.pending_deletes = []
     
     def _save(self):
         """Save library to JSON file"""
@@ -75,7 +81,8 @@ class Library:
             with open(self.data_path, 'w', encoding='utf-8') as f:
                 data = {
                     'folders': self.folders,
-                    'tracks': [t.to_dict() for t in self.tracks]
+                    'tracks': [t.to_dict() for t in self.tracks],
+                    'pending_deletes': self.pending_deletes
                 }
                 json.dump(data, f, indent=2, ensure_ascii=False)
         except Exception as e:
@@ -109,7 +116,9 @@ class Library:
             return 0
         
         existing_paths = {t.path for t in self.tracks}
-        
+        # Files awaiting deletion must not be re-added by a rescan
+        existing_paths.update(self.pending_deletes)
+
         for file_path in folder.rglob('*'):
             if file_path.suffix.lower() in SUPPORTED_FORMATS:
                 path_str = str(file_path)
@@ -286,25 +295,44 @@ class Library:
         return removed
 
     def delete_track_file(self, path: str) -> (bool, Optional[str]):
-        """Send a track's file to the Recycle Bin and remove it from the
-        library index.
+        """Soft-delete a track: remove it from the library index right away and
+        queue its file to be sent to the Recycle Bin later.
 
-        The file is moved to the OS Recycle Bin (recoverable) rather than
-        permanently erased. Returns a (success, error_message) tuple.
-        ``success`` is True when the file is gone from its source folder
-        (either trashed now or already missing); in that case the track is
-        also removed from the library index. On failure the library index is
-        left unchanged so the user can retry.
+        The file is not touched here because the audio player may still have
+        it open (Windows refuses to move a locked file). Call
+        ``flush_pending_deletes`` once nothing holds the files, e.g. on app
+        close. Returns a (success, error_message) tuple; this always succeeds.
         """
-        try:
-            if Path(path).exists():
-                from send2trash import send2trash
-                send2trash(os.path.normpath(path))
-        except OSError as e:
-            return False, str(e)
-        except Exception as e:
-            # send2trash raises its own error types on some platforms
-            return False, str(e)
-
-        self.remove_track(path)
+        if path not in self.pending_deletes:
+            self.pending_deletes.append(path)
+        self.tracks = [t for t in self.tracks if t.path != path]
+        self._save()
         return True, None
+
+    def flush_pending_deletes(self) -> (int, List[str]):
+        """Send every soft-deleted file to the Recycle Bin.
+
+        Returns ``(trashed_count, errors)``. Files that are already gone count
+        as done. Files that fail stay in the pending list so the next run can
+        retry them.
+        """
+        if not self.pending_deletes:
+            return 0, []
+
+        trashed = 0
+        errors: List[str] = []
+        remaining: List[str] = []
+        for path in self.pending_deletes:
+            try:
+                if Path(path).exists():
+                    from send2trash import send2trash
+                    send2trash(os.path.normpath(path))
+                trashed += 1
+            except Exception as e:
+                # send2trash raises its own error types on some platforms
+                errors.append(f"{Path(path).name}: {e}")
+                remaining.append(path)
+
+        self.pending_deletes = remaining
+        self._save()
+        return trashed, errors
